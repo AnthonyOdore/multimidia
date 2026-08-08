@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#111111">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Central Multimídia V3 - GitHub Pages</title>
+
+<link rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      crossorigin="anonymous">
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{width:100%;height:100%;overflow:hidden;font-family:Arial,sans-serif;background:#111;color:#fff}
+#map{position:absolute;inset:0;z-index:1}
+
+.topbar{position:absolute;top:10px;left:10px;right:10px;z-index:1000;display:flex;justify-content:space-between;pointer-events:none}
+.status,.clock{background:rgba(15,15,15,.9);border-radius:12px;padding:9px 12px;box-shadow:0 3px 12px rgba(0,0,0,.35);pointer-events:auto}
+.status{font-size:13px}
+.gps-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#777;margin-right:6px}
+.gps-dot.active{background:#28d17c;box-shadow:0 0 8px #28d17c}
+.clock{font-size:18px;font-weight:bold}
+
+button{border:0;color:#fff;background:#202020;border-radius:10px;min-width:46px;min-height:46px;font-size:20px;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.3)}
+button:active{transform:scale(.95)}
+
+.map-controls{position:absolute;right:10px;bottom:235px;z-index:1000;display:flex;flex-direction:column;gap:7px}
+
+.media-panel{position:absolute;left:0;right:0;bottom:0;z-index:2000;height:225px;background:rgba(14,14,14,.98);border-top:1px solid #333;border-radius:20px 20px 0 0;padding:8px 12px 12px;box-shadow:0 -5px 25px rgba(0,0,0,.4);transition:height .25s ease}
+.media-panel.minimized{height:60px}
+.media-header{height:38px;display:flex;align-items:center;justify-content:space-between}
+.media-title{font-size:14px;font-weight:bold}
+.media-title span{color:#999;font-weight:normal}
+.toggle-btn{min-width:42px;min-height:36px;font-size:17px}
+
+.media-content{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:12px;height:165px}
+.youtube-container{min-width:200px;min-height:165px;height:165px;background:#000;border-radius:10px;overflow:hidden}
+#player{width:100%;height:100%;min-width:200px;min-height:200px}
+
+.media-info{display:flex;flex-direction:column;gap:8px;min-width:0}
+.video-input{display:flex;gap:6px}
+.video-input input{width:100%;height:42px;min-width:0;padding:9px 10px;color:#fff;background:#242424;border:1px solid #444;border-radius:8px;outline:none}
+.load-btn{min-width:45px;min-height:42px;border-radius:8px}
+.player-buttons{display:flex;gap:6px}
+.player-buttons button{flex:1;min-height:42px;background:#252525}
+.message{flex:1;padding:9px;border-radius:8px;background:#191919;color:#aaa;font-size:12px;line-height:1.35}
+.message.ok{color:#8be0ae}.message.error{color:#ff9b9b}
+.origin-info{font-size:10px;color:#666;word-break:break-all}
+.media-panel.minimized .media-content{display:none}
+
+@media(max-width:650px){
+ .media-panel{height:220px}
+ .media-content{grid-template-columns:1fr;grid-template-rows:100px 92px;height:192px}
+ .youtube-container{height:100px;min-height:100px}
+ #player{min-height:100px}
+ .media-info{display:grid;grid-template-columns:1fr 145px;grid-template-rows:42px 42px;gap:6px}
+ .video-input{grid-column:1/3}
+ .player-buttons{grid-column:2;grid-row:2}
+ .message{grid-column:1;grid-row:2}
+ .origin-info{display:none}
+ .map-controls{bottom:230px}
+}
+</style>
+</head>
+
+<body>
+<div id="map"></div>
+
+<div class="topbar">
+  <div class="status">
+    <span id="gpsDot" class="gps-dot"></span>
+    <span id="gpsText">GPS aguardando...</span>
+  </div>
+  <div id="clock" class="clock">--:--</div>
+</div>
+
+<div class="map-controls">
+  <button id="locateBtn" title="Minha localização">📍</button>
+  <button id="zoomInBtn">+</button>
+  <button id="zoomOutBtn">−</button>
+</div>
+
+<section id="mediaPanel" class="media-panel">
+  <div class="media-header">
+    <div class="media-title">🎵 YouTube <span>• GitHub Pages</span></div>
+    <button id="togglePanel" class="toggle-btn">⌄</button>
+  </div>
+
+  <div class="media-content">
+    <div class="youtube-container">
+      <div id="player"></div>
+    </div>
+
+    <div class="media-info">
+      <div class="video-input">
+        <input id="videoInput" type="text" placeholder="Cole URL ou ID do YouTube"
+               value="https://www.youtube.com/watch?v=dQw4w9WgXcQ">
+        <button id="loadVideo" class="load-btn">▶</button>
+      </div>
+
+      <div id="message" class="message">Carregando player do YouTube...</div>
+
+      <div class="player-buttons">
+        <button id="playBtn">▶</button>
+        <button id="pauseBtn">⏸</button>
+        <button id="stopBtn">⏹</button>
+      </div>
+
+      <div id="originInfo" class="origin-info"></div>
+    </div>
+  </div>
+</section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous"></script>
+
+<script>
+/* =========================
+   INFORMAÇÕES DE ORIGEM
+========================= */
+const pageOrigin = window.location.origin;
+
+document.getElementById('originInfo').textContent =
+  'Origem: ' + pageOrigin;
+
+/* =========================
+   MAPA
+========================= */
+let map;
+
+try {
+  map = L.map('map',{zoomControl:false}).setView([-7.1195,-34.8450],13);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    maxZoom:19,
+    attribution:'&copy; OpenStreetMap contributors'
+  }).addTo(map);
+} catch(e) {
+  document.getElementById('gpsText').textContent='Erro no mapa';
+  console.error(e);
+}
+
+let userMarker=null;
+let accuracyCircle=null;
+
+function gpsSucesso(position){
+  const lat=position.coords.latitude;
+  const lon=position.coords.longitude;
+  const accuracy=position.coords.accuracy;
+
+  document.getElementById('gpsDot').classList.add('active');
+  document.getElementById('gpsText').textContent='GPS ativo • ±'+Math.round(accuracy)+' m';
+
+  if(!userMarker){
+    userMarker=L.marker([lat,lon]).addTo(map).bindPopup('📍 Você está aqui');
+  }else{
+    userMarker.setLatLng([lat,lon]);
+  }
+
+  if(!accuracyCircle){
+    accuracyCircle=L.circle([lat,lon],{
+      radius:accuracy,color:'#3388ff',fillOpacity:.12
+    }).addTo(map);
+  }else{
+    accuracyCircle.setLatLng([lat,lon]);
+    accuracyCircle.setRadius(accuracy);
+  }
+}
+
+function gpsErro(error){
+  document.getElementById('gpsDot').classList.remove('active');
+  document.getElementById('gpsText').textContent='GPS indisponível';
+  console.log('GPS:',error.message);
+}
+
+if(navigator.geolocation){
+  navigator.geolocation.watchPosition(gpsSucesso,gpsErro,{
+    enableHighAccuracy:true,maximumAge:5000,timeout:10000
+  });
+}else{
+  document.getElementById('gpsText').textContent='GPS não suportado';
+}
+
+document.getElementById('locateBtn').onclick=()=>{
+  if(userMarker){
+    map.setView(userMarker.getLatLng(),17);
+    userMarker.openPopup();
+  }else{
+    navigator.geolocation.getCurrentPosition(gpsSucesso,gpsErro,{
+      enableHighAccuracy:true,timeout:10000
+    });
+  }
+};
+
+document.getElementById('zoomInBtn').onclick=()=>map.zoomIn();
+document.getElementById('zoomOutBtn').onclick=()=>map.zoomOut();
+
+/* =========================
+   RELÓGIO
+========================= */
+function clock(){
+  document.getElementById('clock').textContent=
+    new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+}
+clock();
+setInterval(clock,1000);
+
+/* =========================
+   PAINEL
+========================= */
+const panel=document.getElementById('mediaPanel');
+const toggle=document.getElementById('togglePanel');
+
+toggle.onclick=()=>{
+  panel.classList.toggle('minimized');
+  toggle.textContent=panel.classList.contains('minimized')?'⌃':'⌄';
+  setTimeout(()=>map.invalidateSize(),300);
+};
+
+/* =========================
+   YOUTUBE
+========================= */
+let player=null;
+let apiReady=false;
+
+function setMessage(text,type=''){
+  const el=document.getElementById('message');
+  el.textContent=text;
+  el.className='message '+type;
+}
+
+function extractVideoId(value){
+  value=value.trim();
+  if(!value)return null;
+
+  if(/^[a-zA-Z0-9_-]{11}$/.test(value))return value;
+
+  try{
+    const url=new URL(value);
+
+    if(url.hostname==='youtu.be' || url.hostname==='www.youtu.be')
+      return url.pathname.split('/').filter(Boolean)[0]||null;
+
+    if(url.hostname.includes('youtube.com')){
+      const v=url.searchParams.get('v');
+      if(v)return v;
+
+      const parts=url.pathname.split('/').filter(Boolean);
+
+      if(parts[0]==='embed'&&parts[1])return parts[1];
+      if(parts[0]==='shorts'&&parts[1])return parts[1];
+    }
+  }catch(e){}
+
+  return null;
+}
+
+function createYouTubePlayer(){
+  const videoId=extractVideoId(document.getElementById('videoInput').value);
+
+  /*
+   * IMPORTANTE:
+   * A propriedade origin deve corresponder ao domínio
+   * onde o GitHub Pages estiver rodando.
+   *
+   * Em GitHub Pages, window.location.origin será algo como:
+   * https://usuario.github.io
+   *
+   * Se o projeto estiver em:
+   * https://usuario.github.io/meu-projeto/
+   * a origin continua sendo:
+   * https://usuario.github.io
+   */
+  const playerVars={
+    autoplay:0,
+    controls:1,
+    playsinline:1,
+    rel:0,
+    modestbranding:1,
+    origin:window.location.origin
+  };
+
+  player=new YT.Player('player',{
+    width:'100%',
+    height:'200',
+    videoId:videoId,
+    playerVars:playerVars,
+    events:{
+      onReady:function(){
+        setMessage('YouTube pronto.','ok');
+      },
+      onStateChange:function(event){
+        if(event.data===YT.PlayerState.PLAYING)
+          setMessage('Reproduzindo','ok');
+        else if(event.data===YT.PlayerState.PAUSED)
+          setMessage('Pausado');
+        else if(event.data===YT.PlayerState.ENDED)
+          setMessage('Vídeo finalizado');
+      },
+      onError:function(event){
+        const codes={
+          2:'ID do vídeo inválido.',
+          5:'Erro no player HTML5.',
+          100:'Vídeo não encontrado ou privado.',
+          101:'Vídeo não permite reprodução incorporada.',
+          150:'Vídeo não permite reprodução incorporada.',
+          153:'YouTube não recebeu a origem da página. Abra pelo GitHub Pages, não pelo arquivo local.'
+        };
+
+        setMessage(codes[event.data]||'Erro YouTube: '+event.data,'error');
+        console.error('YouTube error:',event.data);
+      }
+    }
+  });
+}
+
+window.onYouTubeIframeAPIReady=function(){
+  apiReady=true;
+  createYouTubePlayer();
+};
+
+const ytScript=document.createElement('script');
+ytScript.src='https://www.youtube.com/iframe_api';
+document.head.appendChild(ytScript);
+
+document.getElementById('loadVideo').onclick=()=>{
+  const id=extractVideoId(document.getElementById('videoInput').value);
+
+  if(!id){
+    setMessage('URL ou ID do YouTube inválido.','error');
+    return;
+  }
+
+  if(!apiReady||!player){
+    setMessage('O YouTube ainda está carregando...');
+    return;
+  }
+
+  player.loadVideoById(id);
+};
+
+document.getElementById('playBtn').onclick=()=>{
+  if(player)player.playVideo();
+};
+
+document.getElementById('pauseBtn').onclick=()=>{
+  if(player)player.pauseVideo();
+};
+
+document.getElementById('stopBtn').onclick=()=>{
+  if(player)player.stopVideo();
+};
+</script>
+</body>
+</html>
